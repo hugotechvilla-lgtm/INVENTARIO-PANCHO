@@ -1051,6 +1051,53 @@ class PanchoHandler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True, "historial": []})
             return
 
+        # 3.25 API: ELIMINAR UN REGISTRO ESPECÍFICO DEL HISTORIAL Y RESTAURAR STOCK
+        elif path == "/api/historial/eliminar":
+            comprobante = body.get("comprobante", "").strip()
+            restaurar_stock = body.get("restaurar_stock", True)
+            if not comprobante:
+                self.send_json({"ok": False, "error": "Comprobante requerido"}, status=400)
+                return
+
+            with data_lock:
+                historial = leer_json(RUTA_HISTORIAL, [])
+                inventario = leer_json(RUTA_INVENTARIO, [])
+
+                registro = next((h for h in historial if str(h.get("comprobante", "")).strip() == comprobante), None)
+                if not registro:
+                    self.send_json({"ok": False, "error": "Registro no encontrado en historial"}, status=404)
+                    return
+
+                # Restaurar stock de los productos consumidos en este comprobante
+                if restaurar_stock and "consumos" in registro and isinstance(registro["consumos"], list):
+                    for item in registro["consumos"]:
+                        pid = item.get("producto_id")
+                        cant = int(item.get("cantidad", 0))
+                        costo = int(item.get("precio_costo", 0))
+                        if pid and cant > 0:
+                            prod = next((p for p in inventario if p.get("id") == pid), None)
+                            if prod:
+                                prod["stock"] = prod.get("stock", 0) + cant
+                                if "lotes" in prod and isinstance(prod["lotes"], list) and len(prod["lotes"]) > 0:
+                                    prod["lotes"][0]["cantidad"] = prod["lotes"][0].get("cantidad", 0) + cant
+                                else:
+                                    prod["lotes"] = [{"cantidad": cant, "costo": costo or prod.get("precio_costo", 0), "fecha": "Devolución"}]
+
+                # Eliminar del historial
+                historial = [h for h in historial if str(h.get("comprobante", "")).strip() != comprobante]
+
+                guardar_json(RUTA_HISTORIAL, historial)
+                if restaurar_stock:
+                    guardar_json(RUTA_INVENTARIO, inventario)
+
+            self.send_json({
+                "ok": True,
+                "mensaje": f"Pago {comprobante} eliminado y stock restaurado",
+                "historial": historial,
+                "inventario": inventario
+            })
+            return
+
         # 4. API: REPONER STOCK EN INVENTARIO (CON REGISTRO DE SOPORTE Y LOTES PEPS)
         elif path == "/api/inventario/reponer":
             producto_id = body.get("producto_id")

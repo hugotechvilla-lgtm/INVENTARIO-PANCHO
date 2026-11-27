@@ -1739,7 +1739,10 @@
       if (btnInstant) btnInstant.disabled = !hasItems;
     }
 
+    let isSavingOrder = false;
+
     async function guardarPagoContado() {
+      if (isSavingOrder) return;
       const itemIds = Object.keys(cart);
       if (itemIds.length === 0) return;
 
@@ -1766,6 +1769,15 @@
 
       const fechaVentaInput = document.getElementById('orderFechaVenta');
       const fechaVenta = (fechaManualModificada && fechaVentaInput) ? fechaVentaInput.value : '';
+
+      const btnInstant = document.getElementById('btnInstantPay');
+      const btnSave = document.getElementById('btnSaveTab');
+      if (btnInstant) {
+        btnInstant.disabled = true;
+        btnInstant.innerText = "⏳ Procesando pago...";
+      }
+      if (btnSave) btnSave.disabled = true;
+      isSavingOrder = true;
 
       try {
         const res = await fetch('/api/clientes/pago-contado', {
@@ -1804,10 +1816,18 @@
         }
       } catch (e) {
         alert("Error procesando pago de contado: " + e);
+      } finally {
+        isSavingOrder = false;
+        if (btnInstant) {
+          btnInstant.disabled = false;
+          btnInstant.innerText = "⚡ Pago Inmediato (De Contado)";
+        }
+        updateSaveButton();
       }
     }
 
     async function guardarConsumoEnCuenta() {
+      if (isSavingOrder) return;
       if (!selectedClientId) {
         alert("Por favor selecciona un cliente.");
         return;
@@ -1828,6 +1848,15 @@
 
       const fechaVentaInput = document.getElementById('orderFechaVenta');
       const fechaVenta = (fechaManualModificada && fechaVentaInput) ? fechaVentaInput.value : '';
+
+      const btnSave = document.getElementById('btnSaveTab');
+      const btnInstant = document.getElementById('btnInstantPay');
+      if (btnSave) {
+        btnSave.disabled = true;
+        btnSave.innerText = "⏳ Guardando consumo...";
+      }
+      if (btnInstant) btnInstant.disabled = true;
+      isSavingOrder = true;
 
       try {
         const res = await fetch('/api/clientes/consumo', {
@@ -1860,6 +1889,13 @@
         }
       } catch (e) {
         alert("Error de conexión: " + e);
+      } finally {
+        isSavingOrder = false;
+        if (btnSave) {
+          btnSave.disabled = false;
+          btnSave.innerText = "💾 Sumar a la Semana del Cliente";
+        }
+        updateSaveButton();
       }
     }
 
@@ -3353,11 +3389,16 @@
         let canalHtml = `<div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">${metodoBadge}`;
         if (h.ticket_url) {
           canalHtml += `
-            <button class="btn-restock" style="padding: 4px 8px; font-size: 0.75rem; margin-top: 2px;" onclick="showModalTicket('${h.ticket_url}', '${h.cliente}', ${h.total}, '${h.comprobante}')">
+            <button class="btn-restock" style="padding: 4px 8px; font-size: 0.75rem; margin-top: 2px;" onclick="showModalTicket('${h.ticket_url}', '${(h.cliente || '').replace(/'/g, "\\'")}', ${h.total}, '${h.comprobante}')">
               👁️ Ver Ticket
             </button>
           `;
         }
+        canalHtml += `
+          <button class="btn-restock" style="padding: 3px 8px; font-size: 0.72rem; margin-top: 2px; background: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 6px;" onclick="eliminarPagoHistorial('${h.comprobante}', '${(h.cliente || '').replace(/'/g, "\\'")}', ${h.total})" title="Eliminar registro duplicado o cancelado y devolver bebidas al inventario">
+            🗑️ Eliminar
+          </button>
+        `;
         canalHtml += `</div>`;
 
         tr.innerHTML = `
@@ -3373,6 +3414,33 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    async function eliminarPagoHistorial(comprobante, cliente, total) {
+      if (!comprobante) return;
+      const conf = confirm(`⚠️ ¿Deseas eliminar este pago de "${cliente}" ($ ${formatMoney(total)})?\n\n• Comprobante: ${comprobante}\n\n✅ Al eliminarlo, los productos consumidos se devolverán automáticamente al inventario.`);
+      if (!conf) return;
+
+      try {
+        const res = await fetch('/api/historial/eliminar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ comprobante: comprobante, restaurar_stock: true })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          showToast(`🗑️ Pago ${comprobante} eliminado y stock restaurado en el inventario.`);
+          if (data.historial) historial = data.historial;
+          if (data.inventario) inventario = data.inventario;
+          renderHistorial();
+          renderInventario();
+          renderBalance();
+        } else {
+          alert("Error: " + (data.error || "No se pudo eliminar"));
+        }
+      } catch (e) {
+        alert("Error de conexión al eliminar: " + e);
+      }
     }
 
     async function borrarHistorialCobros() {

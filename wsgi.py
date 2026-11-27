@@ -548,6 +548,49 @@ def application(environ, start_response):
                     pass
             return respond_json({"ok": True, "historial": []})
 
+        elif path == "/api/historial/eliminar":
+            comprobante = body.get("comprobante", "").strip()
+            restaurar_stock = body.get("restaurar_stock", True)
+            if not comprobante:
+                return respond_json({"ok": False, "error": "Comprobante requerido"}, '400 Bad Request')
+
+            with data_lock:
+                historial = leer_json(RUTA_HISTORIAL, [])
+                inventario = leer_json(RUTA_INVENTARIO, [])
+
+                registro = next((h for h in historial if str(h.get("comprobante", "")).strip() == comprobante), None)
+                if not registro:
+                    return respond_json({"ok": False, "error": "Registro no encontrado en historial"}, '404 Not Found')
+
+                # Restaurar stock de los productos consumidos en este comprobante
+                if restaurar_stock and "consumos" in registro and isinstance(registro["consumos"], list):
+                    for item in registro["consumos"]:
+                        pid = item.get("producto_id")
+                        cant = int(item.get("cantidad", 0))
+                        costo = int(item.get("precio_costo", 0))
+                        if pid and cant > 0:
+                            prod = next((p for p in inventario if p.get("id") == pid), None)
+                            if prod:
+                                prod["stock"] = prod.get("stock", 0) + cant
+                                if "lotes" in prod and isinstance(prod["lotes"], list) and len(prod["lotes"]) > 0:
+                                    prod["lotes"][0]["cantidad"] = prod["lotes"][0].get("cantidad", 0) + cant
+                                else:
+                                    prod["lotes"] = [{"cantidad": cant, "costo": costo or prod.get("precio_costo", 0), "fecha": "Devolución"}]
+
+                # Eliminar del historial
+                historial = [h for h in historial if str(h.get("comprobante", "")).strip() != comprobante]
+
+                guardar_json(RUTA_HISTORIAL, historial)
+                if restaurar_stock:
+                    guardar_json(RUTA_INVENTARIO, inventario)
+
+            return respond_json({
+                "ok": True,
+                "mensaje": f"Pago {comprobante} eliminado y stock restaurado",
+                "historial": historial,
+                "inventario": inventario
+            })
+
         elif path == "/api/inventario/reponer":
             producto_id = body.get("producto_id")
             cantidad = int(body.get("cantidad", 0))
