@@ -149,7 +149,7 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
 
     # Calcular altura dinámica si hay abonos + muchos consumos para que nada se monte
     num_consumos_visibles = 1 if len(lineas_concepto) == 1 else min(len(lineas_concepto), 14)
-    y_consumos_fin_est = 322 + (28 if num_consumos_visibles == 1 else (22 + num_consumos_visibles * 22))
+    y_consumos_fin_est = 288 + (28 if num_consumos_visibles == 1 else (22 + num_consumos_visibles * 22))
     abonos_mostrar = abonos_lista[-5:] if len(abonos_lista) > 5 else abonos_lista
     alto_bloque_abonos = (38 + len(abonos_mostrar) * 22 + 12) if abonos_mostrar else 0
     box2_y2_req = y_consumos_fin_est + alto_bloque_abonos + 14
@@ -323,15 +323,8 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
     draw.text((box2_x2 - 18 - (bbox_fec[2] - bbox_fec[0]), y_r2 - 2), txt_fecha, font=font_campo_val, fill="#FFFFFF")
     draw.line([(box2_x1 + 16, y_r2 + 26), (box2_x2 - 16, y_r2 + 26)], fill=(255, 255, 255, 25), width=1)
 
-    # Fila 3: N° DE COMPROBANTE
-    y_r3 = y_r2 + 34
-    draw.text((box2_x1 + 18, y_r3), "N° DE COMPROBANTE", font=font_campo_lbl, fill=color_secundario)
-    bbox_comp = draw.textbbox((0, 0), numero_comprobante, font=font_campo_val)
-    draw.text((box2_x2 - 18 - (bbox_comp[2] - bbox_comp[0]), y_r3 - 2), numero_comprobante, font=font_campo_val, fill="#00f2fe")
-    draw.line([(box2_x1 + 16, y_r3 + 26), (box2_x2 - 16, y_r3 + 26)], fill=(255, 255, 255, 25), width=1)
-
-    # Fila 4: CONSUMO(S)
-    y_r4 = y_r3 + 34
+    # Fila 3: CONSUMO(S) (más espacio al omitir N° de comprobante visual)
+    y_r4 = y_r2 + 34
     draw.text((box2_x1 + 18, y_r4), "CONSUMOS:", font=font_campo_lbl, fill=color_secundario)
 
     if len(lineas_concepto) == 1:
