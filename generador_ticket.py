@@ -66,7 +66,24 @@ def agrupar_consumos_por_categoria(consumos):
 
     return resultado
 
-def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION", guardar_en_tickets=True):
+def obtener_abonos_activos(cliente):
+    """
+    Retorna solo los abonos hechos a la cuenta/semana abierta actual del cliente
+    (excluye abonos de semanas anteriores ya saldadas en $0).
+    """
+    abonos = cliente.get("abonos", []) if isinstance(cliente, dict) else []
+    if not abonos:
+        return []
+    activos = []
+    for ab in reversed(abonos):
+        if int(ab.get("saldo_restante", -1)) == 0:
+            break
+        activos.append(ab)
+    activos.reverse()
+    return activos
+
+
+def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION", guardar_en_tickets=True, abonos=None):
     """
     Genera la imagen oficial del ticket de cobro de PANCHO remodelado.
     Retorna una tupla: (ruta_archivo_absoluta, nombre_archivo_relativo, numero_comprobante)
@@ -103,8 +120,23 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
     if not lineas_concepto:
         lineas_concepto = ["CONSUMO SEMANAL"]
 
+    # Procesar lista de abonos activos si existen
+    abonos_lista = []
+    if abonos and isinstance(abonos, list):
+        for ab in abonos:
+            if isinstance(ab, dict) and int(ab.get("monto", 0) or 0) > 0:
+                abonos_lista.append(ab)
+
+    # Calcular altura dinámica si hay abonos + muchos consumos para que nada se monte
+    num_consumos_visibles = 1 if len(lineas_concepto) == 1 else min(len(lineas_concepto), 8)
+    y_consumos_fin_est = 322 + (28 if num_consumos_visibles == 1 else (22 + num_consumos_visibles * 22))
+    abonos_mostrar = abonos_lista[-5:] if len(abonos_lista) > 5 else abonos_lista
+    alto_bloque_abonos = (38 + len(abonos_mostrar) * 22 + 12) if abonos_mostrar else 0
+    box2_y2_req = y_consumos_fin_est + alto_bloque_abonos + 14
+    extra_alto = max(0, box2_y2_req - 535)
+
     # Dimensiones
-    ancho, alto = 560, 800
+    ancho, alto = 560, 800 + extra_alto
     radio_externo = 22
     radio_tarjeta = 14
 
@@ -247,7 +279,7 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
 
     # 2. Tarjeta de Detalles y Consumos
     box2_x1, box2_y1 = 30, 206
-    box2_x2, box2_y2 = ancho - 30, 535
+    box2_x2, box2_y2 = ancho - 30, 535 + extra_alto
 
     overlay2 = Image.new("RGBA", (ancho, alto), (0, 0, 0, 0))
     d_ov2 = ImageDraw.Draw(overlay2)
@@ -288,9 +320,11 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
         ancho_it = bbox_it[2] - bbox_it[0]
         if ancho_it < (box2_x2 - box2_x1 - 190):
             draw.text((box2_x2 - 18 - ancho_it, y_r4 - 2), it, font=font_consumo, fill="#e2e8f0")
+            y_fin_consumos = y_r4 + 26
         else:
             it_txt = it if len(it) <= 38 else it[:35] + "..."
             draw.text((box2_x1 + 22, y_r4 + 22), f"•  {it_txt}", font=font_consumo, fill="#e2e8f0")
+            y_fin_consumos = y_r4 + 46
     else:
         badge_sem = "SEMANA"
         bbox_bs = draw.textbbox((0, 0), badge_sem, font=font_sub)
@@ -301,10 +335,37 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
             it_txt = item if len(item) <= 38 else item[:35] + "..."
             draw.text((box2_x1 + 22, y_item), f"•  {it_txt}", font=font_consumo, fill="#e2e8f0")
             y_item += 22
+        y_fin_consumos = y_item + 4
+
+    # Fila 5 (Opcional): ABONOS REALIZADOS
+    if abonos_mostrar:
+        y_ab_div = max(y_fin_consumos + 4, box2_y2 - alto_bloque_abonos - 6)
+        draw.line([(box2_x1 + 16, y_ab_div), (box2_x2 - 16, y_ab_div)], fill=(0, 255, 157, 70), width=1)
+
+        y_ab_hdr = y_ab_div + 10
+        total_abonado = sum(int(a.get("monto", 0) or 0) for a in abonos_lista)
+        txt_tot_ab = f"- $ {total_abonado:,.0f}".replace(",", ".")
+        draw.text((box2_x1 + 18, y_ab_hdr), "ABONOS REALIZADOS:", font=font_campo_lbl, fill="#00ff9d")
+        bbox_ta = draw.textbbox((0, 0), txt_tot_ab, font=font_campo_val)
+        draw.text((box2_x2 - 18 - (bbox_ta[2] - bbox_ta[0]), y_ab_hdr - 2), txt_tot_ab, font=font_campo_val, fill="#00ff9d")
+
+        y_ab_row = y_ab_hdr + 24
+        for ab in abonos_mostrar:
+            f_ab = str(ab.get("fecha", "")).split(" ")[0]
+            if len(f_ab) >= 5:
+                f_ab = f_ab[:5]
+            met_ab = str(ab.get("metodo", "ABONO")).upper()
+            m_ab = int(ab.get("monto", 0) or 0)
+            txt_izq = f"•  {f_ab} · {met_ab}" if f_ab else f"•  {met_ab}"
+            txt_der = f"- $ {m_ab:,.0f}".replace(",", ".")
+            draw.text((box2_x1 + 22, y_ab_row), txt_izq, font=font_consumo, fill="#a7f3d0")
+            bbox_der = draw.textbbox((0, 0), txt_der, font=font_consumo)
+            draw.text((box2_x2 - 18 - (bbox_der[2] - bbox_der[0]), y_ab_row), txt_der, font=font_consumo, fill="#00ff9d")
+            y_ab_row += 22
 
     # 3. Caja Canal de Pago (Nequi)
-    box3_x1, box3_y1 = 30, 550
-    box3_x2, box3_y2 = ancho - 30, 662
+    box3_x1, box3_y1 = 30, 550 + extra_alto
+    box3_x2, box3_y2 = ancho - 30, 662 + extra_alto
 
     overlay3 = Image.new("RGBA", (ancho, alto), (0, 0, 0, 0))
     d_ov3 = ImageDraw.Draw(overlay3)
@@ -332,7 +393,7 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
     pie_w = bbox_pie[2] - bbox_pie[0]
     pie_h = bbox_pie[3] - bbox_pie[1]
     pie_x = cx - pie_w // 2
-    pie_y = 732 - pie_h // 2
+    pie_y = (732 + extra_alto) - pie_h // 2
 
     # Texto en cyan electrico brillante
     draw.text((pie_x, pie_y), pie, font=font_pie, fill="#00f2fe")

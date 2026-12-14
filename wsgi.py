@@ -14,7 +14,7 @@ from app import (
     RUTA_INVENTARIO, RUTA_CLIENTES, RUTA_HISTORIAL, RUTA_ENTRADAS,
     TICKETS_DIR, STATIC_DIR, BASE_DIR,
     leer_json, guardar_json, data_lock, get_local_ip,
-    generar_ticket_cobro, agrupar_consumos_por_categoria,
+    generar_ticket_cobro, agrupar_consumos_por_categoria, obtener_abonos_activos,
     ahora_colombia, corregir_fechas_utc_oct18, descontar_stock_peps,
     descontar_consumos_por_abono
 )
@@ -380,11 +380,13 @@ def application(environ, start_response):
                 concepto_texto = " · ".join(partes_concepto)
                 total_saldo = cliente["saldo_actual"]
                 try:
+                    abonos_activos = obtener_abonos_activos(cliente)
                     ruta_img, filename, comprobante = generar_ticket_cobro(
                         cliente=cliente["nombre"],
                         concepto=partes_concepto,
                         monto_val=total_saldo,
-                        titular_nequi="HUGO BRION"
+                        titular_nequi="HUGO BRION",
+                        abonos=abonos_activos
                     )
                 except Exception as err:
                     print(f"[!] Error generando ticket en WSGI: {err}")

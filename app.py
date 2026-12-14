@@ -22,7 +22,7 @@ def ahora_colombia():
     return datetime.now(TZ_COLOMBIA)
 
 # Traemos el pintor de tickets y la agrupación inteligente desde generador_ticket.py
-from generador_ticket import generar_ticket_cobro, agrupar_consumos_por_categoria
+from generador_ticket import generar_ticket_cobro, agrupar_consumos_por_categoria, obtener_abonos_activos
 
 # 2. RUTAS DE LAS CARPETAS DEL PROYECTO
 BASE_DIR = os.path.dirname(os.path.abspath(__file__)) # Carpeta principal C:\REDONDEADO
@@ -871,10 +871,12 @@ class PanchoHandler(SimpleHTTPRequestHandler):
 
                 try:
                     # Generar el ticket usando Pillow oficial remodelado
+                    abonos_activos = obtener_abonos_activos(cliente)
                     ruta_img, filename, comprobante = generar_ticket_cobro(
                         cliente=cliente["nombre"],
                         concepto=partes_concepto,
-                        monto_val=total_saldo
+                        monto_val=total_saldo,
+                        abonos=abonos_activos
                     )
                 except Exception as err:
                     print(f"[!] Error generando ticket: {err}")
