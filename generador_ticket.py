@@ -39,11 +39,26 @@ def hex_to_rgb(hex_color):
     hex_color = hex_color.lstrip("#")
     return tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
 
+def _formatear_fecha_corta(fecha_raw):
+    """Convierte '2026-10-21 20:23' o '21/10/2026 20:23' a '21/10'."""
+    if not fecha_raw:
+        return ""
+    s = str(fecha_raw).strip().split(" ")[0]
+    if "-" in s:
+        partes = s.split("-")
+        if len(partes) >= 3:
+            return f"{partes[2][:2]}/{partes[1][:2]}"
+    elif "/" in s:
+        partes = s.split("/")
+        if len(partes) >= 2:
+            return f"{partes[0][:2]}/{partes[1][:2]}"
+    return ""
+
+
 def agrupar_consumos_por_categoria(consumos):
     """
-    Agrupa una lista de consumos por nombre exacto del producto sumando sus cantidades:
-    Ejemplo: 3 SODA + 2 SODA -> ["5 SODA"]
-    Retorna una lista de strings con cantidad y nombre exacto: ["5 SODA", "2 CERVEZA AGUILA LIGHT"]
+    Agrupa una lista de consumos por día (DD/MM) y nombre exacto del producto sumando cantidades:
+    Ejemplo: 2 SODA (21/10) + 1 SODA (26/10) -> ["21/10 · 2 SODA", "26/10 · 1 SODA"]
     """
     if not consumos:
         return ["CONSUMO SEMANAL"]
@@ -54,12 +69,17 @@ def agrupar_consumos_por_categoria(consumos):
         nom = str(item.get("nombre", "")).strip().upper()
         if not nom:
             nom = "BEBIDA"
-        conteo_productos[nom] = conteo_productos.get(nom, 0) + cant
+        f_corta = _formatear_fecha_corta(item.get("fecha", ""))
+        clave = (f_corta, nom)
+        conteo_productos[clave] = conteo_productos.get(clave, 0) + cant
 
     resultado = []
-    for nom, cant in conteo_productos.items():
+    for (f_corta, nom), cant in conteo_productos.items():
         if cant > 0:
-            resultado.append(f"{cant} {nom}")
+            if f_corta:
+                resultado.append(f"{f_corta} · {cant} {nom}")
+            else:
+                resultado.append(f"{cant} {nom}")
 
     if not resultado:
         return ["CONSUMO SEMANAL"]
@@ -128,7 +148,7 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
                 abonos_lista.append(ab)
 
     # Calcular altura dinámica si hay abonos + muchos consumos para que nada se monte
-    num_consumos_visibles = 1 if len(lineas_concepto) == 1 else min(len(lineas_concepto), 8)
+    num_consumos_visibles = 1 if len(lineas_concepto) == 1 else min(len(lineas_concepto), 14)
     y_consumos_fin_est = 322 + (28 if num_consumos_visibles == 1 else (22 + num_consumos_visibles * 22))
     abonos_mostrar = abonos_lista[-5:] if len(abonos_lista) > 5 else abonos_lista
     alto_bloque_abonos = (38 + len(abonos_mostrar) * 22 + 12) if abonos_mostrar else 0
@@ -331,7 +351,7 @@ def generar_ticket_cobro(cliente, concepto, monto_val, titular_nequi="HUGO BRION
         draw.text((box2_x2 - 18 - (bbox_bs[2] - bbox_bs[0]), y_r4), badge_sem, font=font_sub, fill="#a855f7")
 
         y_item = y_r4 + 22
-        for item in lineas_concepto[:8]:
+        for item in lineas_concepto[:14]:
             it_txt = item if len(item) <= 38 else item[:35] + "..."
             draw.text((box2_x1 + 22, y_item), f"•  {it_txt}", font=font_consumo, fill="#e2e8f0")
             y_item += 22
